@@ -4,10 +4,12 @@ import { ApiService } from '../../../services/api.service';
 import { AuthService } from '../../../services/auth.service';
 import { compressImage } from '../../../services/image-compress';
 import { AdminUsersComponent } from '../users/users.component';
+import { RouterLink } from '@angular/router';
+import { DEFAULT_MAINTENANCE_MESSAGE } from '../../../shared/maintenance/maintenance.component';
 
 @Component({
     selector: 'app-admin-settings',
-    imports: [FormsModule, AdminUsersComponent],
+    imports: [FormsModule, RouterLink, AdminUsersComponent],
     template: `
     <div class="max-w-4xl">
       <h1 class="font-display text-3xl font-bold mb-8 text-nova-dark">Configuración del Sitio</h1>
@@ -18,6 +20,36 @@ import { AdminUsersComponent } from '../users/users.component';
       @if (error) {
         <div class="bg-red-50 text-red-600 p-3 rounded mb-4 text-sm">{{ error }}</div>
       }
+
+      <!-- Modo mantenimiento: se guarda al instante, aparte del botón "Guardar Configuración" -->
+      <div class="border rounded-lg p-6 mb-6" [class]="maintenance ? 'bg-amber-50 border-amber-400' : 'bg-white border-nova-blush'">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 class="font-semibold text-lg text-nova-dark">Modo mantenimiento</h2>
+            <p class="text-sm mt-1" [class]="maintenance ? 'text-amber-800 font-medium' : 'text-nova-gray'">
+              {{ maintenance
+                ? 'Activo: las clientas ven la pantalla de mantenimiento y no pueden comprar.'
+                : 'Inactivo: la tienda funciona normal.' }}
+            </p>
+            <p class="text-xs text-nova-gray mt-1">Solo afecta la tienda. El panel sigue funcionando y tú (con sesión iniciada) puedes ver la tienda para revisarla.</p>
+          </div>
+          <button type="button" (click)="toggleMaintenance()" [disabled]="savingMaintenance"
+                  class="shrink-0 px-5 py-2 text-sm rounded transition disabled:opacity-50"
+                  [class]="maintenance ? 'bg-nova-dark text-white hover:bg-nova-black' : 'bg-amber-500 text-white hover:bg-amber-600'">
+            {{ savingMaintenance ? 'Guardando...' : maintenance ? 'Desactivar y abrir la tienda' : 'Activar mantenimiento' }}
+          </button>
+        </div>
+        <label class="block text-sm font-medium mt-4 mb-1">Mensaje para las clientas <span class="text-nova-gray font-normal">(opcional)</span></label>
+        <textarea [(ngModel)]="maintenanceMessage" name="maintenanceMessage" rows="2" maxlength="300" [placeholder]="defaultMaintenanceMessage"
+                  class="w-full border border-nova-blush rounded px-3 py-2 text-sm focus:outline-none focus:border-nova-rose"></textarea>
+        <div class="flex items-center gap-4 mt-2 text-xs">
+          @if (maintenance) {
+            <button type="button" (click)="saveMaintenance(true)" [disabled]="savingMaintenance" class="underline text-nova-dark">Guardar mensaje</button>
+          }
+          <a routerLink="/" class="underline text-nova-dark">Ver la tienda</a>
+          @if (maintenanceNote) { <span class="text-green-700">{{ maintenanceNote }}</span> }
+        </div>
+      </div>
 
       <div class="bg-white border border-nova-blush rounded-lg p-6 mb-6">
         <h2 class="font-semibold text-lg mb-4 text-nova-dark">Carrusel Hero (Página Principal)</h2>
@@ -127,6 +159,35 @@ export class AdminSettingsComponent implements OnInit {
   saved = false;
   error = '';
 
+  maintenance = false;
+  maintenanceMessage = '';
+  savingMaintenance = false;
+  maintenanceNote = '';
+  readonly defaultMaintenanceMessage = DEFAULT_MAINTENANCE_MESSAGE;
+
+  toggleMaintenance() {
+    const turningOn = !this.maintenance;
+    if (turningOn && !confirm('¿Activar el modo mantenimiento? Las clientas no podrán ver la tienda ni comprar hasta que lo desactives.')) return;
+    this.saveMaintenance(turningOn);
+  }
+
+  saveMaintenance(on: boolean) {
+    this.savingMaintenance = true;
+    this.maintenanceNote = '';
+    this.error = '';
+    this.api.updateSettings({
+      maintenanceMode: on ? 'true' : 'false',
+      maintenanceMessage: this.maintenanceMessage.trim().slice(0, 300),
+    }).subscribe({
+      next: () => {
+        this.maintenance = on;
+        this.savingMaintenance = false;
+        this.maintenanceNote = on ? 'Mantenimiento activo' : 'Tienda abierta';
+      },
+      error: () => { this.error = 'No se pudo cambiar el modo mantenimiento'; this.savingMaintenance = false; },
+    });
+  }
+
   pw = { current: '', next: '', confirm: '' };
   changingPw = false;
   pwMessage = '';
@@ -156,6 +217,8 @@ export class AdminSettingsComponent implements OnInit {
     this.api.getAdminSettings().subscribe(settings => {
       this.shippingCost = parseInt(settings['shippingCost'] || '0', 10) || 0;
       this.freeShippingFrom = parseInt(settings['freeShippingFrom'] || '0', 10) || 0;
+      this.maintenance = settings['maintenanceMode'] === 'true';
+      this.maintenanceMessage = settings['maintenanceMessage'] || '';
       if (settings['heroImages']) {
         try { this.heroImages = JSON.parse(settings['heroImages']); } catch { this.heroImages = []; }
       }

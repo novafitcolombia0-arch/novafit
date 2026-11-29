@@ -76,6 +76,11 @@ const clean = (value: unknown, max = 200) => String(value ?? "").trim().slice(0,
  * Los precios se toman de la base de datos, nunca del navegador.
  */
 router.post("/checkout", checkoutLimiter, async (req: Request, res: Response) => {
+  // Con la tienda en mantenimiento (Configuración del panel) no se reciben pedidos nuevos
+  const maintenance = await AppDataSource.getRepository(SiteSetting).findOne({ where: { key: "maintenanceMode" } });
+  if (maintenance?.value === "true") {
+    return res.status(503).json({ message: "La tienda está en mantenimiento. Intenta de nuevo en un rato." });
+  }
   const wompi = wompiConfig();
   if (!wompi.configured && !simulationEnabled()) {
     if (wompi.problems.length) console.error("Wompi mal configurado:", wompi.problems.join(" | "));
